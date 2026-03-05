@@ -1,0 +1,4 @@
+# AI config sa API ključem
+config/ai.php
+# debug logovi
+debug*.log
