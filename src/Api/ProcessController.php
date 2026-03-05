@@ -10,6 +10,24 @@ class ProcessController
 {
     private function getAiConfig(): array
     {
+        // First try database settings
+        try {
+            $settingsController = new SettingsController();
+            $settings = $settingsController->getAll();
+            
+            // Check if ai_api_key exists in settings (even if empty, we should use it from DB)
+            if (isset($settings['ai_api_key'])) {
+                // Always return DB config if key exists (even if empty - let the caller handle empty case)
+                return [
+                    'api_key' => $settings['ai_api_key'] ?? '',
+                    'model' => $settings['ai_model'] ?? 'gpt-4o-mini',
+                ];
+            }
+        } catch (\Exception $e) {
+            // Fallback to file
+        }
+
+        // Fallback to file only if settings table doesn't have ai_api_key
         $path = dirname(__DIR__, 2) . '/config/ai.php';
         if (!is_file($path)) {
             return [];
@@ -38,7 +56,7 @@ class ProcessController
         if ($apiKey !== '') {
             return "<!-- OpenAI poziv nije uspeo (mreža, SSL, firewall, rate limit 429 ili api.openai.com status) -->\n\n" . $snippet;
         }
-        return "<!-- AI nije konfigurisan (config/ai.php – api_key) -->\n\n" . $snippet;
+        return "<!-- AI nije konfigurisan. Molimo unesite API ključ u Settings → AI API Key. -->\n\n" . $snippet;
     }
 
     private function callOpenAi(string $apiKey, string $model, string $systemPrompt, string $userContent): ?string
@@ -75,24 +93,38 @@ class ProcessController
     /**
      * SEO Generate: cleaned HTML + naslov -> final_html, meta_title, meta_description, slug, image_seo, excerpt.
      * Koristi Chat Completions sa response_format json_object. Na 429 bez retry (1 zahtev po kliku); na 5xx retry 2× (2s, 4s).
+     * @param string $cleanedHtml Očišćen HTML sadržaj
+     * @param string $title Naslov članka
+     * @param string|null $model Override model (ako je null, koristi se iz settings)
+     * @param string|null $customPrompt Custom prompt (ako je null, koristi se default SEO prompt)
      * @return array{final_html: string, meta_title: string, meta_description: string, slug: string, image_seo: array, excerpt: string}
      * @throws \RuntimeException na 401/403/400 ili nakon iscrpljenih retry
      */
-    public function generateSeoArticle(string $cleanedHtml, string $title = ''): array
+    public function generateSeoArticle(string $cleanedHtml, string $title = '', ?string $model = null, ?string $customPrompt = null): array
     {
         $aiConfig = $this->getAiConfig();
         $apiKey = trim((string) ($aiConfig['api_key'] ?? ''));
         if ($apiKey === '') {
-            throw new \RuntimeException('AI nije konfigurisan (config/ai.php – api_key).');
+            throw new \RuntimeException('AI nije konfigurisan. Molimo unesite API ključ u Settings → AI API Key.');
         }
-        $model = $aiConfig['model'] ?? 'gpt-4o-mini';
+        
+        // Use provided model or fallback to settings/default
+        if ($model === null) {
+            $model = $aiConfig['model'] ?? 'gpt-4o-mini';
+        }
+        
+        // Legacy model name mapping (only if model contains legacy patterns)
         if (stripos($model, 'gpt-4.1') !== false) {
             $model = 'gpt-4.1-mini';
-        } elseif (stripos($model, 'gpt-4') !== false) {
+        } elseif (stripos($model, 'gpt-4') !== false && $model !== 'gpt-4o' && $model !== 'gpt-4-turbo' && $model !== 'gpt-4o-mini') {
             $model = 'gpt-4o-mini';
         }
 
-        $systemPrompt = <<<'PROMPT'
+        // Use custom prompt if provided, otherwise use default SEO prompt
+        if ($customPrompt !== null && trim($customPrompt) !== '') {
+            $systemPrompt = $customPrompt;
+        } else {
+            $systemPrompt = <<<'PROMPT'
 Ti si medicinski urednik i SEO urednik. Preuredi tekst tako da bude unikatan, proširen i bolje organizovan.
 Pravila: Jezik isključivo srpski (sr-RS). Ne izmišljaj činjenice, statistike, studije, "dokazano", "garantuje", "100%", "sigurno leči".
 Struktura: tačno jedan H1; ostatak H2 sekcije + H3 podsekcije. FAQ: H2 "Česta pitanja", svako pitanje H3, odgovor običan tekst.
@@ -100,6 +132,7 @@ Bez <hr> i bez podvlačenja. Ako se pominju slike – samo predloži filename i 
 SEO: jasni H2 naslovi, logičan redosled, objašnjenja, praktični saveti, kada se javiti lekaru.
 Vrati isključivo validan JSON sa ključevima: final_html, meta_title (do ~60 znakova), meta_description (do ~160), slug (latinica, mala slova, crte), image_seo (objekat sa filename i alt), excerpt (2–3 rečenice).
 PROMPT;
+        }
 
         $userContent = "Naslov: " . ($title !== '' ? $title : '(izvuci iz sadržaja)') . "\n\nHTML sadržaj za preuredivanje:\n" . $cleanedHtml;
 

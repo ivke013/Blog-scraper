@@ -21,7 +21,9 @@ class JobsController
             $limit = 50;
         }
         $sql = "
-            SELECT j.*, s.name as source_name
+            SELECT j.*, 
+                s.name as source_name,
+                (SELECT COUNT(*) FROM job_articles a WHERE a.job_id = j.id) as articles_count
             FROM jobs j
             LEFT JOIN sources s ON j.source_id = s.id
             WHERE 1=1
@@ -57,7 +59,10 @@ class JobsController
     public function get(int $id): ?array
     {
         $stmt = $this->db->prepare("
-            SELECT j.*, s.name as source_name, s.base_url
+            SELECT j.*, 
+                s.name as source_name, 
+                s.base_url,
+                (SELECT COUNT(*) FROM job_articles a WHERE a.job_id = j.id) as articles_count
             FROM jobs j
             LEFT JOIN sources s ON j.source_id = s.id
             WHERE j.id = ?

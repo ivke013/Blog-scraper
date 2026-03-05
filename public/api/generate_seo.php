@@ -14,6 +14,7 @@ $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
 $articleId = (int) ($input['article_id'] ?? 0);
 $html = $input['html'] ?? $input['cleaned_html'] ?? '';
 $title = trim((string) ($input['title'] ?? ''));
+$model = !empty($input['model']) ? trim((string) $input['model']) : null;
 
 if (!$articleId) {
     http_response_code(400);
@@ -42,7 +43,7 @@ try {
     }
 
     $processController = new \BlogScraper\Api\ProcessController();
-    $seo = $processController->generateSeoArticle($html, $title);
+    $seo = $processController->generateSeoArticle($html, $title, $model);
 
     $articlesController->updateSeo($articleId, $seo);
 

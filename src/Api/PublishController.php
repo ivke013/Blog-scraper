@@ -20,7 +20,9 @@ class PublishController
     public function publishArticle(int $articleId): array
     {
         $stmt = $this->localDb->prepare("
-            SELECT a.* FROM job_articles a WHERE a.id = ?
+            SELECT a.*, s.config as source_config FROM job_articles a
+            LEFT JOIN sources s ON s.id = a.source_id
+            WHERE a.id = ?
         ");
         $stmt->execute([$articleId]);
         $article = $stmt->fetch();
@@ -31,6 +33,18 @@ class PublishController
             throw new \RuntimeException('Article has no processed content - process first');
         }
 
+        // Get source config for WP DB connection
+        $sourceConfig = null;
+        if (!empty($article['source_config'])) {
+            $sourceConfig = is_string($article['source_config']) 
+                ? json_decode($article['source_config'], true) 
+                : $article['source_config'];
+            if (!empty($sourceConfig['wp_db'])) {
+                $sourceConfig['id'] = $article['source_id'] ?? null;
+            }
+        }
+        $wpDb = $sourceConfig ? WpDb::getConnection($sourceConfig) : $this->wpDb;
+
         $title = $article['title'] ?? 'Untitled';
         $content = $article['processed_content'];
         $excerpt = $article['excerpt'] ?? '';
@@ -38,7 +52,7 @@ class PublishController
         $now = date('Y-m-d H:i:s');
         $guid = 'https://zdravlje-info.rs/?p='; // Will be updated after insert
 
-        $stmt = $this->wpDb->prepare("
+        $stmt = $wpDb->prepare("
             INSERT INTO wp_posts (
                 post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt,
                 post_status, comment_status, ping_status, post_password, post_name,
@@ -62,9 +76,9 @@ class PublishController
             $now,
         ]);
 
-        $wpPostId = (int) $this->wpDb->lastInsertId();
+        $wpPostId = (int) $wpDb->lastInsertId();
 
-        $stmt = $this->wpDb->prepare("UPDATE wp_posts SET guid = ? WHERE ID = ?");
+        $stmt = $wpDb->prepare("UPDATE wp_posts SET guid = ? WHERE ID = ?");
         $stmt->execute([$guid . $wpPostId, $wpPostId]);
 
         $stmt = $this->localDb->prepare("UPDATE job_articles SET wp_post_id = ? WHERE id = ?");

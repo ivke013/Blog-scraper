@@ -13,7 +13,7 @@ use DOMXPath;
  */
 class HtmlSanitizer
 {
-    public const ALLOWED_TAGS = [
+    public const DEFAULT_ALLOWED_TAGS = [
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
         'p', 'figure', 'img', 'figcaption',
         'ul', 'ol', 'li', 'blockquote',
@@ -24,6 +24,40 @@ class HtmlSanitizer
 
     /** Tagovi koji se uklanjaju u potpunosti (ne unwrap) – sadržaj ne sme da uđe u output */
     private const REMOVE_ENTIRELY_TAGS = ['script', 'style', 'noscript'];
+
+    private array $allowedTags;
+    private array $blockedTags;
+    private array $blockedSelectors = [];
+    private array $allowedAttributes = [];
+
+    public function __construct(array $config = [])
+    {
+        // Allowed tags from config or default
+        $allowed = $config['allowed_html_tags'] ?? [];
+        // Always merge with defaults: h1,h2,h3,p,img,a,strong,em
+        $defaults = ['h1', 'h2', 'h3', 'p', 'img', 'a', 'strong', 'em'];
+        $allAllowed = !empty($allowed) 
+            ? array_unique(array_merge($defaults, array_map('strtolower', $allowed)))
+            : $defaults;
+        $this->allowedTags = array_fill_keys($allAllowed, true);
+
+        // Blocked tags/selectors (will be removed entirely)
+        // Can be simple tags (script) or HTML selectors (<div class="ads">)
+        $blocked = $config['blocked_html_tags'] ?? [];
+        $this->blockedTags = [];
+        $this->blockedSelectors = [];
+        foreach ($blocked as $item) {
+            $item = trim($item);
+            if (empty($item)) continue;
+            // If it looks like HTML selector (contains < or class= or id=), store as selector
+            if (preg_match('/[<>]/', $item) || preg_match('/\b(class|id|data-\w+)=/', $item)) {
+                $this->blockedSelectors[] = $item;
+            } else {
+                // Simple tag name
+                $this->blockedTags[] = strtolower($item);
+            }
+        }
+    }
 
     /** Da li tekst izgleda kao JavaScript (ostaci nakon unwrap-a scripta). */
     private static function isScriptLikeText(string $text): bool
@@ -56,7 +90,13 @@ class HtmlSanitizer
         }
     }
 
-    public static function sanitize(string $html): string
+    public static function sanitize(string $html, array $config = []): string
+    {
+        $sanitizer = new self($config);
+        return $sanitizer->sanitizeHtml($html);
+    }
+
+    private function sanitizeHtml(string $html): string
     {
         if (trim($html) === '') {
             return '';
@@ -69,7 +109,15 @@ class HtmlSanitizer
         if (!$body) {
             return '';
         }
-        $allowed = array_fill_keys(self::ALLOWED_TAGS, true);
+        
+        // First, remove elements matching blocked selectors
+        if (!empty($this->blockedSelectors)) {
+            $xpath = new DOMXPath($dom);
+            foreach ($this->blockedSelectors as $selector) {
+                $this->removeBySelector($body, $selector, $xpath);
+            }
+        }
+        
         // Čisti samo decu body-ja – nikad ne unwrap-uj body (inace body nestane i vrati se prazno)
         $children = [];
         foreach ($body->childNodes as $child) {
@@ -77,7 +125,7 @@ class HtmlSanitizer
         }
         foreach ($children as $child) {
             if ($child->nodeType === XML_ELEMENT_NODE) {
-                self::unwrapNonWhitelistRecursive($child, $allowed);
+                $this->unwrapNonWhitelistRecursive($child, $this->allowedTags);
             }
         }
         self::removeScriptLikeTextNodes($body);
@@ -89,7 +137,7 @@ class HtmlSanitizer
         return $out;
     }
 
-    private static function unwrapNonWhitelistRecursive(DOMNode $node, array $allowed): void
+    private function unwrapNonWhitelistRecursive(DOMNode $node, array $allowed): void
     {
         $children = [];
         foreach ($node->childNodes as $child) {
@@ -97,16 +145,26 @@ class HtmlSanitizer
         }
         foreach ($children as $child) {
             if ($child->nodeType === XML_ELEMENT_NODE) {
-                self::unwrapNonWhitelistRecursive($child, $allowed);
+                $this->unwrapNonWhitelistRecursive($child, $allowed);
             }
         }
         if ($node->nodeType !== XML_ELEMENT_NODE) {
             return;
         }
         $tag = strtolower($node->nodeName);
+        
+        // Check if tag is blocked
+        if (in_array($tag, $this->blockedTags, true)) {
+            $parent = $node->parentNode;
+            if ($parent) {
+                $parent->removeChild($node);
+            }
+            return;
+        }
+
         if (isset($allowed[$tag])) {
             if ($node instanceof DOMElement) {
-                self::sanitizeAllowedElement($node, $tag);
+                $this->sanitizeAllowedElement($node, $tag);
             }
             return;
         }
@@ -133,28 +191,68 @@ class HtmlSanitizer
         $parent->removeChild($node);
     }
 
-    private static function sanitizeAllowedElement(DOMElement $el, string $tag): void
+    private function sanitizeAllowedElement(DOMElement $el, string $tag): void
     {
+        // Special handling for links
         if ($tag === 'a') {
             $href = $el->getAttribute('href');
             if ($href !== '' && !preg_match('#^https?://#i', trim($href))) {
                 $el->removeAttribute('href');
             }
-            foreach (['target', 'rel', 'class', 'id'] as $attr) {
-                $el->removeAttribute($attr);
-            }
-            return;
         }
-        if ($tag === 'img') {
-            foreach (['srcset', 'sizes', 'loading', 'decoding', 'class', 'id', 'data-src', 'fetchpriority'] as $attr) {
-                $el->removeAttribute($attr);
-            }
-            return;
-        }
-        $keep = ['href', 'src', 'alt'];
+        
+        // Remove all attributes that are not in allowed list
+        $allowedAttrs = $this->allowedAttributes;
         foreach (iterator_to_array($el->attributes) as $attr) {
-            if (!in_array(strtolower($attr->name), $keep, true)) {
+            $attrName = strtolower($attr->name);
+            if (!in_array($attrName, $allowedAttrs, true)) {
                 $el->removeAttribute($attr->name);
+            }
+        }
+    }
+
+    private function removeBySelector(DOMNode $context, string $selector, DOMXPath $xpath): void
+    {
+        // Parse selector like: <div class="ads"> or <div id="sidebar"> or <script>
+        if (preg_match('/^<(\w+)([^>]*)>$/', $selector, $matches)) {
+            $tagName = strtolower($matches[1]);
+            $attrs = $matches[2] ?? '';
+            
+            // Build XPath query
+            $query = "//{$tagName}";
+            $conditions = [];
+            
+            if (preg_match('/class=["\']([^"\']+)["\']/', $attrs, $classMatch)) {
+                $classes = explode(' ', $classMatch[1]);
+                foreach ($classes as $cls) {
+                    $cls = trim($cls);
+                    if ($cls) {
+                        $conditions[] = "contains(concat(' ', normalize-space(@class), ' '), ' {$cls} ')";
+                    }
+                }
+            }
+            
+            if (preg_match('/id=["\']([^"\']+)["\']/', $attrs, $idMatch)) {
+                $conditions[] = "@id = '{$idMatch[1]}'";
+            }
+            
+            if (preg_match_all('/data-(\w+)=["\']([^"\']+)["\']/', $attrs, $dataMatches, PREG_SET_ORDER)) {
+                foreach ($dataMatches as $dataMatch) {
+                    $attrName = $dataMatch[1];
+                    $attrValue = $dataMatch[2];
+                    $conditions[] = "@data-{$attrName} = '{$attrValue}'";
+                }
+            }
+            
+            if (!empty($conditions)) {
+                $query .= '[' . implode(' and ', $conditions) . ']';
+            }
+            
+            $nodes = $xpath->query($query, $context);
+            foreach ($nodes as $node) {
+                if ($node->parentNode) {
+                    $node->parentNode->removeChild($node);
+                }
             }
         }
     }

@@ -23,7 +23,7 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
                 <label class="form-label">Originalni sadržaj (HTML) — Očisti menja samo ovaj panel</label>
                 <div id="originalEditor"></div>
                 <div class="mt-2">
-                    <button id="btnFetchContent" class="btn btn-sm btn-outline-secondary" style="display:none">Preuzmi sadržaj</button>
+                    <button id="btnFetchContent" class="btn btn-sm btn-outline-secondary">Ponovo preuzmi sa linka</button>
                     <button id="btnSanitize" class="btn btn-sm btn-outline-primary">Očisti</button>
                     <button id="btnSaveOriginal" class="btn btn-sm btn-success">Sačuvaj očišćenu</button>
                 </div>
@@ -32,12 +32,30 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
                 <label class="form-label">AI generisana verzija (HTML) — popunjava se kada stisneš Generiši</label>
                 <div id="processedEditor"></div>
                 <textarea id="processedContentHidden" style="display:none; width:0; height:0;" aria-hidden="true"></textarea>
-                <div class="mt-2">
-                    <button id="btnGenerate" class="btn btn-primary">Generiši</button>
-                    <span id="generateLoader" class="ms-2 text-muted" style="display:none;">Generišem…</span>
-                    <span id="generateDone" class="ms-2 text-success" style="display:none;">Generisano</span>
-                    <button id="btnSave" class="btn btn-success">Sačuvaj AI verziju</button>
-                    <button id="btnPublish" class="btn btn-warning" style="display:none">Upisi u WP</button>
+                <div class="mt-2 mb-2">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <label class="form-label mb-0 small">AI Model:</label>
+                        <select id="aiModelSelect" class="form-select form-select-sm" style="width: auto;">
+                            <option value="gpt-4o-mini">gpt-4o-mini</option>
+                            <option value="gpt-4o">gpt-4o</option>
+                            <option value="gpt-4-turbo">gpt-4-turbo</option>
+                            <option value="gpt-4">gpt-4</option>
+                            <option value="gpt-3.5-turbo">gpt-3.5-turbo</option>
+                            <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+                            <option value="gpt-4.1">gpt-4.1</option>
+                        </select>
+                    </div>
+                    <div>
+                        <button id="btnGenerate" class="btn btn-primary">Generiši</button>
+                        <button id="btnPreviewPrompt" class="btn btn-outline-secondary btn-sm">👁️ Preview Prompt</button>
+                        <button id="btnRegenerate" class="btn btn-outline-primary">Ponovo generiši</button>
+                        <span id="generateLoader" class="ms-2 text-muted" style="display:none;">Generišem…</span>
+                        <span id="generateDone" class="ms-2 text-success" style="display:none;">Generisano</span>
+                    </div>
+                    <div class="mt-2">
+                        <button id="btnSave" class="btn btn-success">Sačuvaj AI verziju</button>
+                        <button id="btnPublish" class="btn btn-warning" style="display:none">Upisi u WP</button>
+                    </div>
                 </div>
                 <div class="card mt-2">
                     <div class="card-header py-1"><strong>SEO meta</strong></div>
@@ -94,6 +112,35 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
         </div>
     </div>
 
+    <!-- Prompt Preview Modal -->
+    <div class="modal fade" id="promptPreviewModal" tabindex="-1" aria-labelledby="promptPreviewModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="promptPreviewModalLabel">Prompt Preview</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">System Prompt (koristi se za SEO generisanje):</label>
+                        <div class="bg-light rounded p-3 font-monospace small" style="white-space: pre-wrap;" id="promptPreviewSystem"></div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Source AI Prompt (iz source konfiguracije, ako postoji):</label>
+                        <div class="bg-light rounded p-3 font-monospace small" style="white-space: pre-wrap;" id="promptPreviewSource"></div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Primer kako će izgledati sa sadržajem:</label>
+                        <div class="bg-warning bg-opacity-10 rounded p-3 font-monospace small" style="white-space: pre-wrap;" id="promptPreviewExample"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Zatvori</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/summernote@0.8.20/dist/summernote-lite.min.js"></script>
@@ -104,6 +151,7 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
 
         let editorOriginal, editorProcessed;
         window.__processedContent = '';
+        let currentArticle = null;
 
         function escapeHtml(s) {
             const d = document.createElement('div');
@@ -204,6 +252,7 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
                 return;
             }
             const a = await fetchApi('/articles.php?id=' + articleId + '&_=' + Date.now(), { cache: 'no-store' });
+            currentArticle = a; // Store article for prompt preview
             let html = (a.raw_html || a.raw_text || '').trim() ? (a.raw_html || a.raw_text) : 'Nema sadržaja. Klikni Preuzmi.';
             html = ensureH1(html, a.title);
             setOriginalContent(html);
@@ -218,9 +267,18 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
             }
             document.getElementById('imageFilename').value = img.filename || '';
             document.getElementById('imageAlt').value = img.alt || '';
-            if (!a.raw_html && !a.raw_text) {
-                document.getElementById('btnFetchContent').style.display = 'inline-block';
+            
+            // Load AI model from settings
+            try {
+                const settings = await fetchApi('/settings.php');
+                const modelSelect = document.getElementById('aiModelSelect');
+                if (modelSelect && settings.ai_model) {
+                    modelSelect.value = settings.ai_model;
+                }
+            } catch (e) {
+                console.error('Error loading settings:', e);
             }
+            
             document.getElementById('btnPublish').style.display = (a.processed_content || '').trim() ? 'inline-block' : 'none';
             updateSeoTool();
         }
@@ -266,7 +324,7 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
                 try {
                     const r = await fetchApi('/sanitize_html.php', {
                         method: 'POST',
-                        body: JSON.stringify({ html: html })
+                        body: JSON.stringify({ html: html, article_id: articleId })
                     });
                     setOriginalContent(r.html);
                 } catch (e) {
@@ -296,42 +354,58 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
             });
 
             document.getElementById('btnFetchContent').addEventListener('click', async () => {
+                if (!articleId) {
+                    alert('Nema article_id.');
+                    return;
+                }
+                const btn = document.getElementById('btnFetchContent');
+                btn.disabled = true;
+                btn.textContent = 'Preuzimam...';
                 try {
                     const a = await fetchApi('/articles.php?id=' + articleId + '&action=fetch_content');
                     let html = a.raw_html || a.raw_text || 'Nema sadržaja.';
                     html = ensureH1(html, a.title);
                     setOriginalContent(html);
-                    document.getElementById('btnFetchContent').style.display = 'none';
+                    alert('Sadržaj preuzet sa linka.');
                 } catch (e) {
                     alert(e.message);
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = 'Ponovo preuzmi sa linka';
                 }
             });
 
-            document.getElementById('btnGenerate').addEventListener('click', async () => {
+            async function generateAiContent() {
                 const html = getOriginalContent();
                 if (!html || !html.trim()) {
                     alert('Levi editor je prazan. Preuzmi sadržaj i Očisti pre Generiši.');
                     return;
                 }
                 var btn = document.getElementById('btnGenerate');
+                var btnRegen = document.getElementById('btnRegenerate');
                 var loader = document.getElementById('generateLoader');
                 var done = document.getElementById('generateDone');
                 btn.disabled = true;
+                if (btnRegen) btnRegen.disabled = true;
                 loader.style.display = 'inline';
                 done.style.display = 'none';
                 try {
                     var title = '';
                     var firstH1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
                     if (firstH1) title = firstH1[1].replace(/<[^>]+>/g, '').trim();
+                    const modelSelect = document.getElementById('aiModelSelect');
+                    const selectedModel = modelSelect ? modelSelect.value : null;
                     const r = await fetchApi('/generate_seo.php', {
                         method: 'POST',
                         body: JSON.stringify({
                             article_id: articleId,
                             html: html,
-                            title: title
+                            title: title,
+                            model: selectedModel
                         })
                     });
                     setProcessedContent(r.final_html || '');
+                    loader.textContent = 'Generišem…';
                     document.getElementById('metaTitle').value = r.meta_title || '';
                     document.getElementById('metaDescription').value = r.meta_description || '';
                     document.getElementById('metaSlug').value = r.slug || '';
@@ -346,9 +420,15 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
                     alert(e.message || 'Greška pri generisanju.');
                 } finally {
                     btn.disabled = false;
+                    if (btnRegen) btnRegen.disabled = false;
                     loader.style.display = 'none';
                 }
-            });
+            }
+
+            document.getElementById('btnGenerate').addEventListener('click', generateAiContent);
+            document.getElementById('btnRegenerate').addEventListener('click', generateAiContent);
+            
+            document.getElementById('btnPreviewPrompt').addEventListener('click', showPromptPreview);
 
             document.getElementById('btnSave').addEventListener('click', async () => {
                 if (!articleId) {
@@ -405,6 +485,50 @@ $articleId = isset($_GET['article_id']) ? (int) $_GET['article_id'] : null;
 
             loadArticle();
         });
+
+        function showPromptPreview() {
+            if (!currentArticle) {
+                alert('Učitajte članak prvo.');
+                return;
+            }
+
+            // System prompt koji se koristi u generateSeoArticle
+            const systemPrompt = `Ti si medicinski urednik i SEO urednik. Preuredi tekst tako da bude unikatan, proširen i bolje organizovan.
+Pravila: Jezik isključivo srpski (sr-RS). Ne izmišljaj činjenice, statistike, studije, "dokazano", "garantuje", "100%", "sigurno leči".
+Struktura: tačno jedan H1; ostatak H2 sekcije + H3 podsekcije. FAQ: H2 "Česta pitanja", svako pitanje H3, odgovor običan tekst.
+Bez <hr> i bez podvlačenja. Ako se pominju slike – samo predloži filename i alt u image_seo. Linkove možeš zadržati po smislu, URL ne mora biti isti.
+SEO: jasni H2 naslovi, logičan redosled, objašnjenja, praktični saveti, kada se javiti lekaru.
+Vrati isključivo validan JSON sa ključevima: final_html, meta_title (do ~60 znakova), meta_description (do ~160), slug (latinica, mala slova, crte), image_seo (objekat sa filename i alt), excerpt (2–3 rečenice).`;
+
+            // Source prompt iz konfiguracije
+            let sourcePrompt = 'Nema definisanog prompta u source konfiguraciji.';
+            if (currentArticle.config) {
+                try {
+                    const config = typeof currentArticle.config === 'string' 
+                        ? JSON.parse(currentArticle.config) 
+                        : currentArticle.config;
+                    if (config.ai_prompt && config.ai_prompt.trim()) {
+                        sourcePrompt = config.ai_prompt;
+                    }
+                } catch (e) {
+                    console.error('Error parsing source config:', e);
+                }
+            }
+
+            // Primer sa sadržajem
+            const html = getOriginalContent();
+            const title = currentArticle.title || '';
+            const exampleContent = `Naslov: ${title || '(izvuci iz sadržaja)'}\n\nHTML sadržaj za preuredivanje:\n${html.substring(0, 500)}...`;
+
+            // Popuni modal
+            document.getElementById('promptPreviewSystem').textContent = systemPrompt;
+            document.getElementById('promptPreviewSource').textContent = sourcePrompt;
+            document.getElementById('promptPreviewExample').textContent = exampleContent;
+
+            // Prikaži modal
+            const modal = new bootstrap.Modal(document.getElementById('promptPreviewModal'));
+            modal.show();
+        }
     </script>
 </body>
 </html>

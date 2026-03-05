@@ -32,10 +32,15 @@ abstract class AbstractSourceParser
 
     protected function fetchHtml(string $url): string
     {
+        $scrapingSettings = $this->config['scraping_settings'] ?? [];
+        $timeout = $scrapingSettings['timeout'] ?? 30;
+        $userAgent = $scrapingSettings['user_agent'] ?? 
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+        
         $ctx = stream_context_create([
             'http' => [
-                'timeout' => 30,
-                'user_agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'timeout' => $timeout,
+                'user_agent' => $userAgent,
             ],
         ]);
         $html = @file_get_contents($url, false, $ctx);

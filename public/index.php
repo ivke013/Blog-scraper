@@ -36,7 +36,7 @@
         @keyframes toastOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(100%); } }
     </style>
 </head>
-<body class="font-sans antialiased bg-slate-50 text-slate-800 min-h-screen" x-data="{ activeTab: 'sources' }">
+<body class="font-sans antialiased bg-slate-50 text-slate-800 min-h-screen" x-data="{ activeTab: getInitialTab() }" x-init="initTabs(); $watch('activeTab', value => { const url = new URL(window.location); url.searchParams.set('tab', value); window.history.pushState({ tab: value }, '', url); })" @tab-change.window="activeTab = $event.detail.tab">
     <!-- Fixed Sidebar -->
     <aside class="fixed left-0 top-0 h-screen w-56 shrink-0 bg-slate-900 text-white flex flex-col z-30">
             <div class="p-5 border-b border-slate-700/50">
@@ -50,11 +50,17 @@
                 <button data-tab="scan" @click="activeTab = 'scan'" :class="activeTab === 'scan' ? 'bg-brand-500/20 text-brand-300' : 'text-slate-400 hover:text-white hover:bg-slate-800'" class="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 mt-0.5">
                     <span class="text-slate-500 text-xs w-5">2.</span><span class="text-lg">📡</span> Scan
                 </button>
-                <button data-tab="jobs" @click="activeTab = 'jobs'" :class="activeTab === 'jobs' ? 'bg-brand-500/20 text-brand-300' : 'text-slate-400 hover:text-white hover:bg-slate-800'" class="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 mt-0.5">
+                <button data-tab="jobs" @click="activeTab = 'jobs'; loadJobs();" :class="activeTab === 'jobs' ? 'bg-brand-500/20 text-brand-300' : 'text-slate-400 hover:text-white hover:bg-slate-800'" class="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 mt-0.5">
                     <span class="text-slate-500 text-xs w-5">3.</span><span class="text-lg">📋</span> Jobs
                 </button>
-                <button data-tab="articles" @click="activeTab = 'articles'" :class="activeTab === 'articles' ? 'bg-brand-500/20 text-brand-300' : 'text-slate-400 hover:text-white hover:bg-slate-800'" class="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 mt-0.5">
+                <button data-tab="articles" @click="activeTab = 'articles'; setTimeout(() => { if (selectedJobId) loadArticles(selectedJobId); else loadArticles(null); }, 50);" :class="activeTab === 'articles' ? 'bg-brand-500/20 text-brand-300' : 'text-slate-400 hover:text-white hover:bg-slate-800'" class="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 mt-0.5">
                     <span class="text-slate-500 text-xs w-5">4.</span><span class="text-lg">📄</span> Articles
+                </button>
+                <button data-tab="settings" @click="activeTab = 'settings'; loadSettings();" :class="activeTab === 'settings' ? 'bg-brand-500/20 text-brand-300' : 'text-slate-400 hover:text-white hover:bg-slate-800'" class="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 mt-0.5">
+                    <span class="text-slate-500 text-xs w-5">⚙️</span><span class="text-lg">⚙️</span> Settings
+                </button>
+                <button data-tab="ai-templates" @click="activeTab = 'ai-templates'; loadAiTemplates();" :class="activeTab === 'ai-templates' ? 'bg-brand-500/20 text-brand-300' : 'text-slate-400 hover:text-white hover:bg-slate-800'" class="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-3 mt-0.5">
+                    <span class="text-slate-500 text-xs w-5">🤖</span><span class="text-lg">🤖</span> AI Templates
                 </button>
             </nav>
     </aside>
@@ -110,9 +116,9 @@
                         <h2 class="text-xl font-semibold text-slate-800">Sources</h2>
                         <p class="text-slate-500 text-sm mt-0.5">Izvori blogova za skeniranje.</p>
                     </div>
-                    <button onclick="openSourceModal()" class="px-4 py-2 rounded-xl bg-brand-500 text-white font-medium shadow-sm hover:bg-brand-600 transition">
+                    <a href="edit-source.php?new=1" class="px-4 py-2 rounded-xl bg-brand-500 text-white font-medium shadow-sm hover:bg-brand-600 transition inline-block">
                         + Dodaj source
-                    </button>
+                    </a>
                 </div>
                 <div class="mb-4 flex flex-wrap items-center gap-3">
                     <label class="flex items-center gap-2 text-sm text-slate-600">
@@ -226,68 +232,204 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Settings -->
+            <div x-show="activeTab === 'settings'" x-cloak class="tab-panel" :class="{ 'active': activeTab === 'settings' }" id="panel-settings">
+                <div class="max-w-2xl">
+                    <h2 class="text-xl font-semibold text-slate-800 mb-6">Settings</h2>
+                    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                        <div class="p-6 space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1.5">AI API Key</label>
+                                <input type="password" id="settingsApiKey" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition" placeholder="sk-...">
+                                <p class="text-xs text-slate-500 mt-1">OpenAI API ključ za AI procesiranje</p>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1.5">AI Model</label>
+                                <select id="settingsModel" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition">
+                                    <option value="gpt-4o-mini">gpt-4o-mini</option>
+                                    <option value="gpt-4o">gpt-4o</option>
+                                    <option value="gpt-4-turbo">gpt-4-turbo</option>
+                                    <option value="gpt-4">gpt-4</option>
+                                    <option value="gpt-3.5-turbo">gpt-3.5-turbo</option>
+                                    <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+                                    <option value="gpt-4.1">gpt-4.1</option>
+                                </select>
+                                <p class="text-xs text-slate-500 mt-1">Model koji će se koristiti za AI generisanje</p>
+                            </div>
+                            
+                            <div class="border-t border-slate-200 pt-4 mt-4">
+                                <h3 class="text-lg font-semibold text-slate-700 mb-4">Lokalna baza podataka</h3>
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Host</label>
+                                        <input type="text" id="settingsLocalDbHost" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition" placeholder="localhost">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Database Name</label>
+                                        <input type="text" id="settingsLocalDbName" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition" placeholder="blog_scraper">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Username</label>
+                                        <input type="text" id="settingsLocalDbUsername" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
+                                        <input type="password" id="settingsLocalDbPassword" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Charset</label>
+                                        <input type="text" id="settingsLocalDbCharset" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition" placeholder="utf8mb4">
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="flex items-center gap-3 pt-2">
+                                <button onclick="testLocalConnection()" class="px-5 py-2.5 rounded-xl bg-slate-200 text-slate-700 font-medium shadow-sm hover:bg-slate-300 transition">
+                                    Test Connection
+                                </button>
+                                <button onclick="saveSettings()" class="px-5 py-2.5 rounded-xl bg-brand-500 text-white font-medium shadow-sm hover:bg-brand-600 transition">
+                                    Sačuvaj Settings
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AI Templates -->
+            <div x-show="activeTab === 'ai-templates'" x-cloak class="tab-panel" :class="{ 'active': activeTab === 'ai-templates' }" id="panel-ai-templates">
+                <div class="max-w-6xl">
+                    <div class="flex items-center justify-between mb-6">
+                        <div>
+                            <h2 class="text-xl font-semibold text-slate-800 mb-1">AI Prompt Templates</h2>
+                            <p class="text-slate-500 text-sm">Upravljanje prompt template-ima za AI generisanje</p>
+                        </div>
+                        <a href="edit-ai-template.php?new=1" class="px-4 py-2 rounded-xl bg-brand-500 text-white font-medium shadow-sm hover:bg-brand-600 transition">
+                            + Novi Template
+                        </a>
+                    </div>
+
+                    <!-- Filters -->
+                    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 mb-4">
+                        <div class="flex gap-4 items-end">
+                            <div class="flex-1">
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Pretraga</label>
+                                <input type="text" id="aiTemplatesSearch" placeholder="Pretraži po imenu, opisu ili promptu..." class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none">
+                            </div>
+                            <div class="w-48">
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Kategorija</label>
+                                <select id="aiTemplatesCategory" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none">
+                                    <option value="">Sve kategorije</option>
+                                    <option value="rewrite">Prepiši tekst</option>
+                                    <option value="seo">SEO optimizacija</option>
+                                    <option value="medical">Medicinski format</option>
+                                    <option value="detailed">Detaljna verzija</option>
+                                    <option value="custom">Custom</option>
+                                </select>
+                            </div>
+                            <button onclick="loadAiTemplates()" class="px-4 py-2 rounded-lg bg-slate-200 text-slate-700 font-medium hover:bg-slate-300 transition text-sm">
+                                Filtriraj
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Table -->
+                    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                        <div class="table-wrap">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-slate-200 text-slate-600 font-medium text-left">
+                                        <th class="px-4 py-3">ID</th>
+                                        <th class="px-4 py-3">Naziv</th>
+                                        <th class="px-4 py-3">Opis</th>
+                                        <th class="px-4 py-3">Kategorija</th>
+                                        <th class="px-4 py-3">Status</th>
+                                        <th class="px-4 py-3">Akcije</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="aiTemplatesList">
+                                    <tr>
+                                        <td colspan="6" class="px-4 py-8 text-center text-slate-500">Učitavanje...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </main>
 
     <!-- Toast container -->
     <div id="toastContainer" class="fixed top-4 right-4 flex flex-col gap-2 pointer-events-none w-full max-w-sm"></div>
 
-    <!-- Source Modal -->
-    <div id="sourceModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
-        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onclick="closeSourceModal()"></div>
-        <div class="fixed inset-0 flex items-center justify-center p-4">
-            <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90vh] overflow-y-auto" onclick="event.stopPropagation()">
-                <div class="p-6 border-b border-slate-100">
-                    <h3 class="text-lg font-semibold text-slate-800">Source</h3>
-                </div>
-                <div class="p-6 space-y-4">
-                    <input type="hidden" id="sourceId">
-                    <div>
-                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Name</label>
-                        <input type="text" id="sourceName" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Base URL</label>
-                        <input type="url" id="sourceBaseUrl" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none" placeholder="https://www.lekarinfo.com">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Parser</label>
-                        <select id="sourceParser" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none">
-                            <option value="LekarInfoParser">Lekar Info (lekarinfo.com)</option>
-                            <option value="ZdravljeInfoParser">Zdravlje Info (zdravlje-info.rs)</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-slate-700 mb-1.5">Config (JSON)</label>
-                        <textarea id="sourceConfig" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 font-mono text-sm focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none" rows="3">{"ai_prompt": ""}</textarea>
-                    </div>
-                </div>
-                <div class="p-6 pt-0 flex justify-end gap-2">
-                    <button type="button" onclick="closeSourceModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
-                        Odustani
-                    </button>
-                    <button type="button" id="btnSaveSource" class="px-4 py-2.5 rounded-xl bg-brand-500 text-white font-medium hover:bg-brand-600 transition">
-                        Sačuvaj
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
 
     <script>
         const API = 'api';
         let selectedJobId = null;
 
-        function openSourceModal() {
-            document.getElementById('sourceId').value = '';
-            document.getElementById('sourceName').value = '';
-            document.getElementById('sourceBaseUrl').value = 'https://www.lekarinfo.com';
-            document.getElementById('sourceParser').value = 'LekarInfoParser';
-            document.getElementById('sourceConfig').value = '{}';
-            document.getElementById('sourceModal').classList.remove('hidden');
+        function getInitialTab() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const tab = urlParams.get('tab') || 'sources';
+            const validTabs = ['sources', 'scan', 'jobs', 'articles', 'settings', 'ai-templates'];
+            return validTabs.includes(tab) ? tab : 'sources';
         }
-        function closeSourceModal() {
-            document.getElementById('sourceModal').classList.add('hidden');
+
+        // Initialize tabs on page load
+        function initTabs() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const tab = urlParams.get('tab') || 'sources';
+            const validTabs = ['sources', 'scan', 'jobs', 'articles', 'settings', 'ai-templates'];
+            const initialTab = validTabs.includes(tab) ? tab : 'sources';
+            
+            // Set initial URL if not present
+            if (!urlParams.has('tab')) {
+                const url = new URL(window.location);
+                url.searchParams.set('tab', initialTab);
+                window.history.replaceState({ tab: initialTab }, '', url);
+            }
+            
+            // Load data for initial tab
+            if (initialTab === 'sources') {
+                setTimeout(() => loadSources(), 100);
+            } else if (initialTab === 'settings') {
+                setTimeout(() => loadSettings(), 100);
+            } else if (initialTab === 'jobs') {
+                setTimeout(() => loadJobs(), 100);
+            } else if (initialTab === 'articles') {
+                setTimeout(() => loadArticles(null), 100);
+            } else if (initialTab === 'ai-templates') {
+                setTimeout(() => loadAiTemplates(), 100);
+            }
         }
+
+        // Handle browser back/forward buttons
+        window.addEventListener('popstate', function(event) {
+            const urlParams = new URLSearchParams(window.location.search);
+            const tab = urlParams.get('tab') || 'sources';
+            const validTabs = ['sources', 'scan', 'jobs', 'articles', 'settings'];
+            if (validTabs.includes(tab)) {
+                // Dispatch custom event to update Alpine.js
+                window.dispatchEvent(new CustomEvent('tab-change', { detail: { tab: tab } }));
+                // Trigger load functions if needed
+                setTimeout(() => {
+                    if (tab === 'sources') {
+                        loadSources();
+                    } else if (tab === 'settings') {
+                        loadSettings();
+                    } else if (tab === 'jobs') {
+                        loadJobs();
+                    } else if (tab === 'articles') {
+                        if (selectedJobId) {
+                            loadArticles(selectedJobId);
+                        } else {
+                            loadArticles(null);
+                        }
+                    }
+                }, 50);
+            }
+        });
+
 
         function switchTab(tabName) {
             const btn = document.querySelector('[data-tab="' + tabName + '"]');
@@ -352,20 +494,30 @@
                 const noJobs = !s.jobs_count || parseInt(s.jobs_count, 10) === 0;
                 const statusText = noJobs ? 'Nije skeniran' : jobStatusLabel(jStatus);
                 const statusClass = noJobs ? 'bg-slate-100 text-slate-500' : jobStatusBadgeClass(jStatus);
+                const hasArticles = (s.articles_count ?? 0) > 0;
+                const deleteBtnClass = hasArticles 
+                    ? `${btn} bg-slate-100 text-slate-400 cursor-not-allowed ml-1` 
+                    : `${btn} bg-red-50 text-red-600 hover:bg-red-100 ml-1`;
+                const deleteBtnTitle = hasArticles ? `title="Ne možete obrisati source jer ima ${s.articles_count} artikala"` : '';
                 return `
                 <tr class="${rowClass}">
                     <td class="px-4 py-3 text-slate-500">${s.id}</td>
-                    <td class="px-4 py-3 font-medium">${escapeHtml(s.name)}</td>
+                    <td class="px-4 py-3 font-medium">
+                        <a href="show-source.php?id=${s.id}" class="text-brand-600 hover:text-brand-700 hover:underline">${escapeHtml(s.name)}</a>
+                    </td>
                     <td class="px-4 py-3 text-slate-600"><span class="text-slate-400 font-mono text-xs">${escapeHtml(s.base_url)}</span></td>
                     <td class="px-4 py-3 text-slate-600">${s.parser_class}</td>
                     <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-xs font-medium ${statusClass}">${statusText}</span></td>
                     <td class="px-4 py-3 text-center text-slate-600">${s.jobs_count ?? 0}</td>
                     <td class="px-4 py-3 text-center text-slate-600">${s.articles_count ?? 0}</td>
                     <td class="px-4 py-3 text-slate-500 text-xs">${formatDate(s.last_scan_at)}</td>
-                    <td class="px-4 py-3">
-                        <button class="${btn} bg-brand-50 text-brand-700 hover:bg-brand-100" onclick="openSourcePregled(${s.id}, '${(s.name || '').replace(/'/g, "\\'")}')">Pregled</button>
-                        <button class="${btn} bg-slate-100 text-slate-600 hover:bg-slate-200 ml-1" onclick="editSource(${s.id})">Edit</button>
-                        <button class="${btn} bg-red-50 text-red-600 hover:bg-red-100 ml-1" onclick="deleteSource(${s.id})">Delete</button>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                        <div class="flex items-center gap-1">
+                            <button class="${btn} bg-brand-50 text-brand-700 hover:bg-brand-100" onclick="openSourcePregled(${s.id}, '${(s.name || '').replace(/'/g, "\\'")}')">Pregled</button>
+                            <a href="edit-source.php?id=${s.id}" class="${btn} bg-slate-100 text-slate-600 hover:bg-slate-200">Edit</a>
+                            <a href="workflow-builder.php?source_id=${s.id}" class="${btn} bg-purple-50 text-purple-700 hover:bg-purple-100" title="Workflow">⚙️</a>
+                            <button class="${deleteBtnClass}" onclick="${hasArticles ? '' : `deleteSource(${s.id})`}" ${deleteBtnTitle} ${hasArticles ? 'disabled' : ''}>Delete</button>
+                        </div>
                     </td>
                 </tr>
             `;
@@ -484,6 +636,9 @@
         let articlesListData = [];
         function renderArticlesRows(list) {
             const tbody = document.getElementById('articlesList');
+            if (!tbody) {
+                return;
+            }
             tbody.innerHTML = list.map(a => `
                 <tr class="${rowClass}">
                     <td class="px-4 py-3 text-slate-500">${a.id}</td>
@@ -501,23 +656,52 @@
 
         async function loadArticles(jobId) {
             selectedJobId = jobId;
-            document.getElementById('articlesFilterWrap').style.display = 'none';
-            if (!jobId) {
-                document.getElementById('articlesJobInfo').textContent = 'Izaberi job da vidiš članke.';
-                document.getElementById('btnDeleteAllArticles').style.display = 'none';
-                document.getElementById('articlesList').innerHTML = '';
-                articlesListData = [];
+            
+            // Sačekaj da se tab prikaže ako je potrebno
+            const articlesPanel = document.getElementById('panel-articles');
+            if (!articlesPanel) {
+                // Tab nije još u DOM-u, sačekaj malo
+                await new Promise(resolve => setTimeout(resolve, 150));
+            } else if (articlesPanel.offsetParent === null) {
+                // Tab nije vidljiv, sačekaj malo
+                await new Promise(resolve => setTimeout(resolve, 150));
+            }
+            
+            const articlesFilterWrap = document.getElementById('articlesFilterWrap');
+            const articlesJobInfo = document.getElementById('articlesJobInfo');
+            const btnDeleteAllArticles = document.getElementById('btnDeleteAllArticles');
+            const articlesList = document.getElementById('articlesList');
+            
+            if (!articlesJobInfo || !articlesList) {
                 return;
             }
-            const job = await fetchApi('/jobs.php?id=' + jobId);
-            document.getElementById('articlesJobInfo').textContent = 'Job #' + jobId + ' — ' + job.source_name + ' (' + job.articles_count + ' članaka)';
-            document.getElementById('btnDeleteAllArticles').style.display = 'inline-block';
-            document.getElementById('btnDeleteAllArticles').dataset.jobId = jobId;
-            const list = await fetchApi('/articles.php?job_id=' + jobId);
-            articlesListData = list;
-            document.getElementById('articlesFilterWrap').style.display = 'flex';
-            document.getElementById('filterArticlesStatus').value = '';
-            applyArticlesFilter();
+            
+            if (articlesFilterWrap) articlesFilterWrap.style.display = 'none';
+            if (!jobId) {
+                articlesJobInfo.textContent = 'Izaberi job da vidiš članke.';
+                if (btnDeleteAllArticles) btnDeleteAllArticles.style.display = 'none';
+                articlesList.innerHTML = '';
+                articlesListData = [];
+                // Pozovi renderArticlesRows sa praznom listom da osiguramo da je tabela prazna
+                renderArticlesRows([]);
+                return;
+            }
+            try {
+                const job = await fetchApi('/jobs.php?id=' + jobId);
+                articlesJobInfo.textContent = 'Job #' + jobId + ' — ' + job.source_name + ' (' + job.articles_count + ' članaka)';
+                if (btnDeleteAllArticles) {
+                    btnDeleteAllArticles.style.display = 'inline-block';
+                    btnDeleteAllArticles.dataset.jobId = jobId;
+                }
+                const list = await fetchApi('/articles.php?job_id=' + jobId);
+                articlesListData = list;
+                if (articlesFilterWrap) articlesFilterWrap.style.display = 'flex';
+                const filterArticlesStatus = document.getElementById('filterArticlesStatus');
+                if (filterArticlesStatus) filterArticlesStatus.value = '';
+                applyArticlesFilter();
+            } catch (e) {
+                toast('Greška pri učitavanju članaka: ' + e.message, 'error');
+            }
         }
 
         function applyArticlesFilter() {
@@ -544,9 +728,17 @@
                 });
                 status.textContent = '';
                 toast('Scan uspešan: ' + r.new_articles + ' novih članaka, job #' + r.job_id, 'success');
+                
+                // Otvori workflow modal ako ima članaka i article_ids
+                if (r.article_ids && r.article_ids.length > 0) {
+                    await openWorkflowModal(r.job_id, r.article_ids, sourceId);
+                }
+                
                 loadJobs();
                 loadSources();
-                switchTab('jobs');
+                if (!r.article_ids || r.article_ids.length === 0) {
+                    window.dispatchEvent(new CustomEvent('tab-change', { detail: { tab: 'jobs' } }));
+                }
             } catch (e) {
                 status.textContent = '';
                 toast('Greška: ' + e.message, 'error');
@@ -653,27 +845,6 @@
         });
         document.getElementById('scanCategoryName').addEventListener('blur', checkCategoryExists);
 
-        document.getElementById('btnSaveSource').addEventListener('click', async () => {
-            const id = document.getElementById('sourceId').value;
-            const data = {
-                name: document.getElementById('sourceName').value,
-                base_url: document.getElementById('sourceBaseUrl').value,
-                parser_class: document.getElementById('sourceParser').value,
-                config: document.getElementById('sourceConfig').value
-            };
-            try {
-                if (id) {
-                    await fetchApi('/sources.php', { method: 'PUT', body: JSON.stringify({ ...data, id }) });
-                } else {
-                    await fetchApi('/sources.php', { method: 'POST', body: JSON.stringify(data) });
-                }
-                closeSourceModal();
-                loadSources();
-                toast('Source sačuvan.', 'success');
-            } catch (e) {
-                toast(e.message, 'error');
-            }
-        });
 
         window.editSource = async (id) => {
             const s = await fetchApi('/sources.php?id=' + id);
@@ -682,6 +853,18 @@
             document.getElementById('sourceBaseUrl').value = s.base_url;
             document.getElementById('sourceParser').value = s.parser_class;
             document.getElementById('sourceConfig').value = s.config ? (typeof s.config === 'string' ? s.config : JSON.stringify(s.config, null, 2)) : '{}';
+            
+            // Load config fields
+            const config = typeof s.config === 'string' ? JSON.parse(s.config || '{}') : (s.config || {});
+            document.getElementById('sourceWpDbHost').value = config.wp_db?.host || '';
+            document.getElementById('sourceWpDbName').value = config.wp_db?.dbname || '';
+            document.getElementById('sourceWpDbUser').value = config.wp_db?.username || '';
+            document.getElementById('sourceWpDbPass').value = config.wp_db?.password || '';
+            document.getElementById('sourceAllowedTags').value = (config.allowed_html_tags || []).join(',');
+            document.getElementById('sourceBlockedTags').value = (config.blocked_html_tags || []).join(',');
+            document.getElementById('sourceScrapingTimeout').value = config.scraping_settings?.timeout || 30;
+            document.getElementById('sourceUserAgent').value = config.scraping_settings?.user_agent || '';
+            
             document.getElementById('sourceModal').classList.remove('hidden');
         };
 
@@ -697,8 +880,17 @@
         };
 
         window.viewJobArticles = (jobId) => {
-            switchTab('articles');
-            loadArticles(jobId);
+            // Postavi selectedJobId pre nego što prebaciš tab
+            selectedJobId = jobId;
+            // Prebaci tab na Articles - direktno postavi activeTab preko Alpine.js event-a
+            const event = new CustomEvent('tab-change', { detail: { tab: 'articles' } });
+            window.dispatchEvent(event);
+            // Sačekaj da se tab prikaže i da se @click handler izvrši, pa pozovi loadArticles
+            // Ali pošto smo postavili selectedJobId, @click handler će pozvati loadArticles(selectedJobId)
+            // Takođe pozovi direktno da osiguramo
+            setTimeout(() => {
+                loadArticles(jobId);
+            }, 100);
         };
 
         window.publishArticle = async (id) => {
@@ -763,15 +955,435 @@
             } catch (e) { toast(e.message, 'error'); }
         };
 
-        document.getElementById('sourceBaseUrl').addEventListener('input', function() {
-            const u = (this.value || '').toLowerCase();
-            const sel = document.getElementById('sourceParser');
-            if (u.includes('lekarinfo.com')) sel.value = 'LekarInfoParser';
-            else if (u.includes('zdravlje-info.rs')) sel.value = 'ZdravljeInfoParser';
+        const sourceBaseUrlEl = document.getElementById('sourceBaseUrl');
+        if (sourceBaseUrlEl) {
+            sourceBaseUrlEl.addEventListener('input', function() {
+                const u = (this.value || '').toLowerCase();
+                const sel = document.getElementById('sourceParser');
+                if (sel) {
+                    if (u.includes('lekarinfo.com')) sel.value = 'LekarInfoParser';
+                    else if (u.includes('zdravlje-info.rs')) sel.value = 'ZdravljeInfoParser';
+                }
+            });
+        }
+
+        async function loadSettings() {
+            try {
+                const settings = await fetchApi('/settings.php');
+                document.getElementById('settingsApiKey').value = settings.ai_api_key || '';
+                document.getElementById('settingsModel').value = settings.ai_model || 'gpt-4o-mini';
+                document.getElementById('settingsLocalDbHost').value = settings.local_db_host || 'localhost';
+                document.getElementById('settingsLocalDbName').value = settings.local_db_name || 'blog_scraper';
+                document.getElementById('settingsLocalDbUsername').value = settings.local_db_username || 'root';
+                document.getElementById('settingsLocalDbPassword').value = settings.local_db_password || '';
+                document.getElementById('settingsLocalDbCharset').value = settings.local_db_charset || 'utf8mb4';
+            } catch (e) {
+                console.error('Error loading settings:', e);
+            }
+        }
+
+        async function testLocalConnection() {
+            try {
+                const data = {
+                    type: 'local',
+                    host: document.getElementById('settingsLocalDbHost').value || 'localhost',
+                    dbname: document.getElementById('settingsLocalDbName').value || 'blog_scraper',
+                    username: document.getElementById('settingsLocalDbUsername').value || 'root',
+                    password: document.getElementById('settingsLocalDbPassword').value || '',
+                    charset: document.getElementById('settingsLocalDbCharset').value || 'utf8mb4',
+                };
+                const result = await fetchApi('/test_connection.php', { method: 'POST', body: JSON.stringify(data) });
+                toast(result.message || 'Konekcija uspešna!', 'success');
+            } catch (e) {
+                toast('Greška: ' + e.message, 'error');
+            }
+        }
+
+        async function saveSettings() {
+            try {
+                const data = {
+                    ai_api_key: document.getElementById('settingsApiKey').value,
+                    ai_model: document.getElementById('settingsModel').value,
+                    local_db_host: document.getElementById('settingsLocalDbHost').value,
+                    local_db_name: document.getElementById('settingsLocalDbName').value,
+                    local_db_username: document.getElementById('settingsLocalDbUsername').value,
+                    local_db_password: document.getElementById('settingsLocalDbPassword').value,
+                    local_db_charset: document.getElementById('settingsLocalDbCharset').value,
+                };
+                await fetchApi('/settings.php', { method: 'POST', body: JSON.stringify(data) });
+                toast('Settings sačuvani.', 'success');
+            } catch (e) {
+                toast('Greška: ' + e.message, 'error');
+            }
+        }
+
+        async function loadAiTemplates() {
+            const search = document.getElementById('aiTemplatesSearch')?.value || '';
+            const category = document.getElementById('aiTemplatesCategory')?.value || '';
+            
+            try {
+                let url = '/prompt_templates.php';
+                const params = new URLSearchParams();
+                if (search) params.append('search', search);
+                if (category) params.append('category', category);
+                if (params.toString()) url += '?' + params.toString();
+                
+                const templates = await fetchApi(url);
+                renderAiTemplatesRows(templates);
+            } catch (e) {
+                document.getElementById('aiTemplatesList').innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-red-500">Greška: ' + escapeHtml(e.message) + '</td></tr>';
+            }
+        }
+
+        function renderAiTemplatesRows(templates) {
+            const tbody = document.getElementById('aiTemplatesList');
+            if (!templates || templates.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Nema template-a</td></tr>';
+                return;
+            }
+            
+            tbody.innerHTML = templates.map(t => `
+                <tr class="table-row-hover border-b border-slate-100">
+                    <td class="px-4 py-3 text-slate-600">${t.id}</td>
+                    <td class="px-4 py-3 font-medium text-slate-800">${escapeHtml(t.name || '')}</td>
+                    <td class="px-4 py-3 text-slate-600">${escapeHtml((t.description || '').substring(0, 60))}${(t.description || '').length > 60 ? '...' : ''}</td>
+                    <td class="px-4 py-3">
+                        <span class="px-2 py-1 text-xs rounded-full ${t.category === 'rewrite' ? 'bg-blue-100 text-blue-700' : t.category === 'seo' ? 'bg-green-100 text-green-700' : t.category === 'medical' ? 'bg-red-100 text-red-700' : t.category === 'detailed' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-700'}">
+                            ${escapeHtml(t.category || 'custom')}
+                        </span>
+                    </td>
+                    <td class="px-4 py-3">
+                        <span class="px-2 py-1 text-xs rounded-full ${t.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}">
+                            ${t.is_active ? 'Aktivan' : 'Neaktivan'}
+                        </span>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                        <div class="flex items-center gap-1">
+                            <a href="edit-ai-template.php?id=${t.id}" class="px-2 py-1 text-xs bg-slate-100 text-slate-700 rounded hover:bg-slate-200 transition">✏️ Edit</a>
+                            <button onclick="deleteAiTemplate(${t.id})" class="px-2 py-1 text-xs bg-red-100 text-red-700 rounded hover:bg-red-200 transition">🗑️ Delete</button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        window.deleteAiTemplate = async (id) => {
+            if (!confirm('Obrisati ovaj template?')) return;
+            try {
+                await fetchApi('/prompt_templates.php?id=' + id, { method: 'DELETE' });
+                loadAiTemplates();
+                toast('Template obrisan.', 'success');
+            } catch (e) {
+                toast('Greška: ' + e.message, 'error');
+            }
+        };
+
+        // Filter event listeners
+        document.getElementById('aiTemplatesSearch')?.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') loadAiTemplates();
+        });
+        document.getElementById('aiTemplatesCategory')?.addEventListener('change', () => {
+            loadAiTemplates();
         });
 
         loadSources();
         loadJobs();
+
+        // ========== WORKFLOW MODAL ==========
+        let workflowState = {
+            articleIds: [],
+            currentArticleIndex: 0,
+            currentStepIndex: 0,
+            templateId: null,
+            sourceId: null,
+            steps: [],
+            context: {}
+        };
+
+        async function openWorkflowModal(jobId, articleIds, sourceId) {
+            try {
+                // Učitaj source da vidimo workflow template
+                const source = await fetchApi('/sources.php?id=' + sourceId);
+                const workflowTemplateId = source.workflow_template_id;
+                
+                if (!workflowTemplateId) {
+                    toast('Source nema podešen workflow template', 'error');
+                    return;
+                }
+                
+                // Učitaj workflow template
+                const template = await fetchApi('/workflows.php?id=' + workflowTemplateId);
+                
+                // Inicijalizuj state
+                workflowState = {
+                    articleIds: articleIds,
+                    currentArticleIndex: 0,
+                    currentStepIndex: 0,
+                    templateId: workflowTemplateId,
+                    sourceId: sourceId,
+                    steps: (template.steps || []).sort((a, b) => (a.order || 0) - (b.order || 0)),
+                    context: {}
+                };
+                
+                // Prikaži modal
+                document.getElementById('workflowModal').classList.remove('hidden');
+                
+                // Učitaj prvi članak
+                await loadCurrentArticle();
+                renderWorkflowSteps();
+                updateProgress();
+                
+                // Automatski započni prvi korak
+                setTimeout(() => executeNextStep(), 500);
+            } catch (e) {
+                toast('Greška pri otvaranju workflow modala: ' + e.message, 'error');
+            }
+        }
+
+        async function loadCurrentArticle() {
+            const articleId = workflowState.articleIds[workflowState.currentArticleIndex];
+            const article = await fetchApi('/articles.php?id=' + articleId);
+            
+            document.getElementById('workflowArticleTitle').textContent = article.title || 'Bez naslova';
+            document.getElementById('workflowArticleUrl').textContent = article.url || '';
+            document.getElementById('workflowArticleUrl').href = article.url || '#';
+            document.getElementById('workflowArticleIndex').textContent = workflowState.currentArticleIndex + 1;
+            document.getElementById('workflowArticleTotal').textContent = workflowState.articleIds.length;
+            
+            // Resetuj context za novi članak
+            workflowState.context = {
+                article_id: articleId,
+                article: article
+            };
+            workflowState.currentStepIndex = 0;
+        }
+
+        function renderWorkflowSteps() {
+            const container = document.getElementById('workflowStepsList');
+            container.innerHTML = '';
+            
+            workflowState.steps.forEach((step, index) => {
+                const stepEl = document.createElement('div');
+                stepEl.className = `p-4 rounded-lg border-2 transition-all ${
+                    index < workflowState.currentStepIndex ? 'bg-emerald-50 border-emerald-200' :
+                    index === workflowState.currentStepIndex ? 'bg-brand-50 border-brand-500' :
+                    'bg-slate-50 border-slate-200'
+                }`;
+                
+                const statusIcon = index < workflowState.currentStepIndex ? '✅' :
+                                  index === workflowState.currentStepIndex ? '⏳' : '⏸️';
+                
+                stepEl.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <span class="text-2xl">${statusIcon}</span>
+                        <div class="flex-1">
+                            <div class="font-medium text-slate-800">${index + 1}. ${getStepName(step.type)}</div>
+                            <div class="text-sm text-slate-600">${getStepDescription(step.type)}</div>
+                        </div>
+                    </div>
+                `;
+                
+                container.appendChild(stepEl);
+            });
+        }
+
+        async function executeNextStep() {
+            if (workflowState.currentStepIndex >= workflowState.steps.length) {
+                await finishCurrentArticle();
+                return;
+            }
+
+            const articleId = workflowState.articleIds[workflowState.currentArticleIndex];
+            const stepIndex = workflowState.currentStepIndex;
+            
+            // Disable dugme
+            const btn = document.getElementById('workflowNextBtn');
+            btn.disabled = true;
+            btn.textContent = 'Izvršava se...';
+            btn.classList.add('hidden');
+            
+            // Ažuriraj UI
+            renderWorkflowSteps();
+            updateProgress();
+            
+            try {
+                const result = await fetchApi('/workflows.php', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'execute_step',
+                        article_id: articleId,
+                        template_id: workflowState.templateId,
+                        step_index: stepIndex
+                    })
+                });
+                
+                if (result.status === 'failed') {
+                    toast('Greška u koraku ' + (stepIndex + 1) + ': ' + result.error, 'error');
+                    renderWorkflowSteps();
+                    btn.disabled = false;
+                    btn.textContent = 'Pokušaj ponovo';
+                    btn.classList.remove('hidden');
+                    return;
+                }
+                
+                // Ažuriraj context
+                workflowState.context = { ...workflowState.context, ...result.result };
+                
+                // Pređi na sledeći korak
+                workflowState.currentStepIndex++;
+                
+                renderWorkflowSteps();
+                updateProgress();
+                
+                // Proveri da li je poslednji korak
+                if (result.is_last) {
+                    // Završi članak
+                    await finishCurrentArticle();
+                } else {
+                    // Automatski izvrši sledeći korak
+                    setTimeout(() => executeNextStep(), 500);
+                }
+                
+            } catch (e) {
+                toast('Greška: ' + e.message, 'error');
+                btn.disabled = false;
+                btn.textContent = 'Pokušaj ponovo';
+                btn.classList.remove('hidden');
+            }
+        }
+
+        async function finishCurrentArticle() {
+            workflowState.currentArticleIndex++;
+            
+            // Proveri da li ima još članaka
+            if (workflowState.currentArticleIndex < workflowState.articleIds.length) {
+                // Učitaj sledeći članak
+                await loadCurrentArticle();
+                renderWorkflowSteps();
+                updateProgress();
+                
+                // Automatski započni prvi korak
+                setTimeout(() => executeNextStep(), 500);
+            } else {
+                // Završi sve članke
+                document.getElementById('workflowFinishBtn').classList.remove('hidden');
+                document.getElementById('workflowNextBtn').classList.add('hidden');
+                toast('Svi članci su obrađeni!', 'success');
+                
+                // Reload jobs i sources
+                loadJobs();
+                loadSources();
+            }
+        }
+
+        function updateProgress() {
+            const totalSteps = workflowState.steps.length;
+            const currentStep = workflowState.currentStepIndex;
+            const progress = totalSteps > 0 ? (currentStep / totalSteps) * 100 : 0;
+            
+            document.getElementById('workflowProgressBar').style.width = progress + '%';
+            document.getElementById('workflowProgressText').textContent = Math.round(progress) + '%';
+        }
+
+        function closeWorkflowModal() {
+            document.getElementById('workflowModal').classList.add('hidden');
+            workflowState = {
+                articleIds: [],
+                currentArticleIndex: 0,
+                currentStepIndex: 0,
+                templateId: null,
+                sourceId: null,
+                steps: [],
+                context: {}
+            };
+            document.getElementById('workflowFinishBtn').classList.add('hidden');
+            document.getElementById('workflowNextBtn').classList.remove('hidden');
+        }
+
+        function finishWorkflow() {
+            closeWorkflowModal();
+            loadJobs();
+            loadSources();
+            window.dispatchEvent(new CustomEvent('tab-change', { detail: { tab: 'jobs' } }));
+        }
+
+        function getStepName(type) {
+            const names = {
+                'fetch': 'Preuzmi tekst',
+                'sanitize': 'Očisti HTML',
+                'save': 'Sačuvaj',
+                'ai_generate': 'Generiši AI',
+                'ai_seo_check': 'AI provera SEO',
+                'linking': 'Internal Linking'
+            };
+            return names[type] || type;
+        }
+
+        function getStepDescription(type) {
+            const descs = {
+                'fetch': 'Preuzima pun sadržaj članka',
+                'sanitize': 'Uklanja nepotrebne HTML tagove',
+                'save': 'Čuva podatke u bazu',
+                'ai_generate': 'Generiše AI verziju članka',
+                'ai_seo_check': 'Proverava i optimizuje SEO',
+                'linking': 'Dodaje interne linkove'
+            };
+            return descs[type] || '';
+        }
     </script>
+
+    <!-- Workflow Execution Modal -->
+    <div id="workflowModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-2xl p-6 max-w-4xl w-full mx-4 max-h-[90vh] overflow-auto shadow-xl">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-semibold text-slate-800">Workflow Izvršavanje</h2>
+                <button onclick="closeWorkflowModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">
+                    ✕
+                </button>
+            </div>
+            
+            <!-- Article Info -->
+            <div class="mb-6 p-4 bg-slate-50 rounded-lg">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="font-medium text-slate-800" id="workflowArticleTitle">-</h3>
+                        <a id="workflowArticleUrl" href="#" target="_blank" class="text-sm text-slate-600 hover:text-brand-600 hover:underline">-</a>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-sm text-slate-600">Članak <span id="workflowArticleIndex">0</span> od <span id="workflowArticleTotal">0</span></p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Progress Bar -->
+            <div class="mb-6">
+                <div class="flex justify-between text-sm text-slate-600 mb-2">
+                    <span>Napredak</span>
+                    <span id="workflowProgressText">0%</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-3">
+                    <div id="workflowProgressBar" class="bg-brand-500 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+            
+            <!-- Steps List -->
+            <div class="space-y-3 mb-6" id="workflowStepsList">
+                <!-- Steps će biti dinamički dodati ovde -->
+            </div>
+            
+            <!-- Actions -->
+            <div class="flex justify-end gap-3">
+                <button onclick="closeWorkflowModal()" class="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
+                    Zatvori
+                </button>
+                <button id="workflowNextBtn" onclick="executeNextStep()" class="px-4 py-2 rounded-lg bg-brand-500 text-white hover:bg-brand-600 transition hidden">
+                    Sledeći korak
+                </button>
+                <button id="workflowFinishBtn" onclick="finishWorkflow()" class="px-4 py-2 rounded-lg bg-emerald-500 text-white hover:bg-emerald-600 transition hidden">
+                    Završi
+                </button>
+            </div>
+        </div>
+    </div>
 </body>
 </html>

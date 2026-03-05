@@ -30,6 +30,7 @@ class ScanController
         $jobId = $jobsController->create($sourceId, $categoryUrl, $scanResult, $categoryName);
 
         $newCount = 0;
+        $articleIds = [];
         foreach ($scanResult['articles'] ?? [] as $i => $article) {
             $url = $article['url'] ?? '';
             if (empty($url)) {
@@ -56,6 +57,9 @@ class ScanController
                 $article['excerpt'] ?? null,
                 $i,
             ]);
+            
+            // Dodaj article ID u listu
+            $articleIds[] = (int) $this->db->lastInsertId();
         }
 
         return [
@@ -64,6 +68,7 @@ class ScanController
             'new_articles' => $newCount,
             'has_pagination' => !empty($scanResult['has_pagination']),
             'articles' => $scanResult['articles'] ?? [],
+            'article_ids' => $articleIds,
         ];
     }
 
